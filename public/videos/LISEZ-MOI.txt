@@ -1,0 +1,3 @@
+Déposez ici les vidéos référencées dans config/experience.config.ts
+(video-1.mp4, video-2.mp4, video-3.mp4).
+MP4 H.264 + AAC, 1080p maximum, idéalement < 25 Mo.

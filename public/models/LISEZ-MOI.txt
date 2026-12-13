@@ -1,0 +1,2 @@
+Modèles GLB facultatifs. L’expérience n’en requiert aucun : tous les objets
+sont modélisés en code (géométries procédurales + matériaux PBR).

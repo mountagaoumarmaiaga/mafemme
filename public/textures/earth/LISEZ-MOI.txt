@@ -1,0 +1,2 @@
+Rempli par « npm run textures » (textures satellite de la Terre).
+Sans ces fichiers, une Terre procédurale est affichée.

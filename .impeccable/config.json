@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "app/globals.css"
+        ],
+        "createdAt": "2026-12-13T18:48:10.682Z",
+        "reason": "User brief explicitly requests gold luminous lettering (« lettres dorées lumineuses ») for titles and the celebration message"
+      }
+    ]
+  }
+}

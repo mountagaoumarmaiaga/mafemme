@@ -1,0 +1,3 @@
+Déposez ici les photos référencées dans config/experience.config.ts
+(portrait-1.jpg, portrait-2.jpg, souvenir-1.jpg … souvenir-6.jpg).
+JPEG, ~1600 px sur le grand côté. Elles sont affichées sans aucune retouche.
