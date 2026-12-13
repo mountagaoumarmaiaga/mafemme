@@ -6,9 +6,9 @@
  * déplacent pour former un immense cœur lumineux.
  */
 import { useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, aspectFactor } from '@/components/canvas/sceneUtils';
+import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, fitDistance } from '@/components/canvas/sceneUtils';
 import { activeSection, clamp01, easeInOutCubic } from '@/lib/timeline';
 import { heartPoint } from '@/lib/three/geometries';
 import { pcount } from '@/lib/quality';
@@ -87,7 +87,10 @@ export function ReasonsScene() {
   const n = reasons.length;
   const findReason = useStore((s) => s.findReason);
 
-  /* positions initiales (constellation) et cibles (cœur) */
+  /* positions initiales (constellation) et cibles (cœur) ; sur téléphone
+     vertical, la constellation s'étire en hauteur plutôt qu'en largeur */
+  const viewSize = useThree((st) => st.size);
+  const tall = viewSize.width / Math.max(1, viewSize.height) < 0.8;
   const layout = useMemo(() => {
     const rnd = (i: number) => {
       const x = Math.sin(i * 12.9898 + 4.1) * 43758.5453;
@@ -96,12 +99,14 @@ export function ReasonsScene() {
     return reasons.map((_, i) => {
       const a = (i / n) * Math.PI * 2 + 0.4;
       const r = 2.6 + rnd(i) * 1.6;
-      const start = new THREE.Vector3(Math.cos(a) * r * 1.25, Math.sin(a) * r * 0.85 + 0.4, -rnd(i + 3) * 3);
+      const sx = tall ? 0.62 : 1.25;
+      const sy = tall ? 1.3 : 0.85;
+      const start = new THREE.Vector3(Math.cos(a) * r * sx, Math.sin(a) * r * sy + 0.4, -rnd(i + 3) * 3);
       const h = heartPoint((i / n) * Math.PI * 2 + 0.0001);
       const target = new THREE.Vector3(h.x * 3.6, h.y * 3.6 - 1.2, 0);
       return { start, target };
     });
-  }, [reasons, n]);
+  }, [reasons, n, tall]);
 
   const starU = useMemo(
     () =>
@@ -198,7 +203,11 @@ export function ReasonsScene() {
     heartParticles.uniforms.uOpacity.value = 0.35 + form * 0.65;
 
     const e = easeInOutCubic(t);
-    setCamera(camera, [Math.sin(e * 0.6 - 0.3) * 2, 0.3 + e * 0.3, (11.5 - e * 1.5 + form * 1.2) * aspectFactor(camera)], [0, 0.2, 0], 50, 0.5);
+    // toutes les étoiles (puis tout le cœur) restent dans l'écran
+    const fitStars = tall ? fitDistance(camera, 6.8, 12.4, 50) : fitDistance(camera, 12.2, 9, 50);
+    const fitHeart = fitDistance(camera, 8.4, 9.4, 50);
+    const dist = Math.max(11.5 - e * 1.5 + form * 1.2, THREE.MathUtils.lerp(fitStars, fitHeart, form));
+    setCamera(camera, [Math.sin(e * 0.6 - 0.3) * (tall ? 0.8 : 2), 0.3 + e * 0.3 - form * 0.6, dist], [0, 0.2 - form * 0.6, 0], 50, 0.5);
     focus.bokeh = 0;
   });
 

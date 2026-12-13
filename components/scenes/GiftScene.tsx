@@ -8,7 +8,7 @@
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, aspectFactor } from '@/components/canvas/sceneUtils';
+import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, fitDistance, portraitAmount } from '@/components/canvas/sceneUtils';
 import { activeSection, clamp01, easeInOutCubic, easeOutCubic, remap } from '@/lib/timeline';
 import { velvetMaterial } from '@/lib/three/materials';
 import { makeLetterTexture } from '@/lib/three/canvasTextures';
@@ -35,6 +35,121 @@ function panelGeometry(i: number) {
   return g;
 }
 
+/** Papier cadeau : velours bordeaux semé de petits cœurs dorés (couleur + métal/rugosité) */
+function giftWrapTextures() {
+  const N = 512;
+  const col = document.createElement('canvas');
+  col.width = col.height = N;
+  const mr = document.createElement('canvas');
+  mr.width = mr.height = N;
+  const c = col.getContext('2d')!;
+  const m = mr.getContext('2d')!;
+  c.fillStyle = '#7a0a1b';
+  c.fillRect(0, 0, N, N);
+  m.fillStyle = 'rgb(0,210,0)'; // velours : non métallique, rugueux
+  m.fillRect(0, 0, N, N);
+  const heart = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y + r * 0.9);
+    ctx.bezierCurveTo(x - r * 1.5, y - r * 0.1, x - r * 0.7, y - r * 1.25, x, y - r * 0.45);
+    ctx.bezierCurveTo(x + r * 0.7, y - r * 1.25, x + r * 1.5, y - r * 0.1, x, y + r * 0.9);
+    ctx.fill();
+  };
+  c.fillStyle = '#e9c37c';
+  m.fillStyle = 'rgb(0,70,255)'; // or : métallique, satiné
+  const step = N / 5;
+  for (let row = 0; row < 6; row++) {
+    for (let k = 0; k < 6; k++) {
+      const x = k * step + (row % 2 ? step / 2 : 0);
+      const y = row * step;
+      const r = row % 2 ? 12 : 15;
+      heart(c, x, y, r);
+      heart(m, x, y, r);
+    }
+  }
+  const map = new THREE.CanvasTexture(col);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  const metalRough = new THREE.CanvasTexture(mr);
+  return { map, metalRough };
+}
+
+/**
+ * Boucle de nœud en ruban plat (forme de goutte), légèrement bombée et
+ * vrillée — bien plus proche d'un vrai nœud qu'un tore.
+ */
+function bowLoopGeometry(len = 0.5, height = 0.3, width = 0.2, steps = 72) {
+  const across = 5;
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const th = (i / steps) * Math.PI * 2;
+    const k = (1 - Math.cos(th)) / 2;
+    const x = len * k;
+    const y = height * Math.sin(th) * (0.55 + 0.45 * k) * 1.2;
+    // tangente → normale dans le plan de la boucle (vers l'extérieur)
+    const th2 = th + 0.001;
+    const k2 = (1 - Math.cos(th2)) / 2;
+    const dx = len * k2 - x;
+    const dy = height * Math.sin(th2) * (0.55 + 0.45 * k2) * 1.2 - y;
+    const l = Math.hypot(dx, dy) || 1;
+    const nx = dy / l;
+    const ny = -dx / l;
+    const w = width * (0.75 + 0.35 * k); // plus large au bout de la boucle
+    const twist = Math.sin(th) * 0.25;
+    for (let j = 0; j <= across; j++) {
+      const s = j / across - 0.5;
+      const bulge = (1 - 4 * s * s) * 0.025 * (0.4 + k);
+      const z = s * w * Math.cos(twist);
+      const off = s * w * Math.sin(twist) + bulge;
+      pos.push(x + nx * off, y + ny * off, z);
+    }
+  }
+  for (let i = 0; i < steps; i++) {
+    for (let j = 0; j < across; j++) {
+      const a = i * (across + 1) + j;
+      const b = a + across + 1;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Pan de ruban qui retombe, terminé par une découpe en V */
+function bowTailGeometry(len = 0.55, width = 0.17, steps = 24) {
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    // part vers l'avant (+z) et retombe en arc ; largeur selon x
+    // posé sur le couvercle, légèrement ondulé, puis retombe au bord
+    const y = -t * t * len * 0.09 + Math.sin(t * Math.PI * 2) * 0.012 - Math.max(0, t - 0.82) * len * 0.9;
+    const z = t * len;
+    const notch = i === steps ? width * 0.4 : 0; // découpe en V au bout
+    for (let j = 0; j <= 2; j++) {
+      const sx = j / 2 - 0.5;
+      const lift = j === 1 ? notch : 0;
+      pos.push(sx * width * (1 + t * 0.15), y + lift, z - lift * 0.4 + sx * sx * 0.04);
+    }
+  }
+  for (let i = 0; i < steps; i++) {
+    for (let j = 0; j < 2; j++) {
+      const a = i * 3 + j;
+      const b = a + 3;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
 export function GiftScene() {
   const group = useRef<THREE.Group>(null);
   const box = useRef<THREE.Group>(null);
@@ -53,8 +168,15 @@ export function GiftScene() {
   const setStore = useStore((s) => s.set);
 
   const mats = useMemo(() => {
-    const velvet = velvetMaterial('#7d0b1c', '#ff7d92');
-    velvet.emissive = new THREE.Color('#3a0008');
+    const velvet = velvetMaterial('#ffffff', '#ff7d92');
+    const wrap = giftWrapTextures();
+    velvet.map = wrap.map;
+    velvet.metalnessMap = wrap.metalRough;
+    velvet.roughnessMap = wrap.metalRough;
+    velvet.metalness = 1;
+    velvet.roughness = 1;
+    velvet.sheen = 0.8;
+    velvet.emissive = new THREE.Color('#2a0006');
     const satin = new THREE.MeshPhysicalMaterial({
       color: '#f0c97c',
       metalness: 0.9,
@@ -78,7 +200,8 @@ export function GiftScene() {
     () => ({
       body: new RoundedBoxGeometry(S, S, S, 4, 0.05),
       lid: new RoundedBoxGeometry(S + 0.08, LID_H, S + 0.08, 4, 0.05),
-      bowLoop: new THREE.TorusGeometry(0.3, 0.07, 14, 40),
+      bowLoop: bowLoopGeometry(0.52, 0.26, 0.22),
+      bowTail: bowTailGeometry(0.95, 0.2),
       panels: [0, 1, 2].map(panelGeometry),
     }),
     [],
@@ -166,7 +289,11 @@ export function GiftScene() {
     const toLetter = riseP;
     setCamera(
       camera,
-      [Math.sin(e * 0.8 - 0.4) * 1.5, 1.2 + toLetter * 1.0, (THREE.MathUtils.lerp(8, 6.4, e) - toLetter * 1.4) * aspectFactor(camera)],
+      [
+        Math.sin(e * 0.8 - 0.4) * 1.5 * (1 - portraitAmount(camera) * 0.6),
+        1.2 + toLetter * 1.0,
+        Math.max(THREE.MathUtils.lerp(8, 6.4, e), fitDistance(camera, 3.6, 3.8, 42)) - toLetter * 1.4,
+      ],
       [0, 0.3 + toLetter * 1.8, 0],
       42,
       0.3,
@@ -233,15 +360,21 @@ export function GiftScene() {
           </group>
           {/* nœud */}
           <group ref={bow} position={[0, S / 2 + LID_H + 0.05, 0]}>
-            <mesh geometry={geo.bowLoop} material={mats.satin} position={[-0.27, 0.12, 0]} rotation={[0, 0, 0.45]} scale={[1, 0.6, 0.55]} />
-            <mesh geometry={geo.bowLoop} material={mats.satin} position={[0.27, 0.12, 0]} rotation={[0, 0, -0.45]} scale={[1, 0.6, 0.55]} />
-            <mesh material={mats.satin} position={[0, 0.06, 0]}>
-              <sphereGeometry args={[0.12, 20, 14]} />
+            {/* quatre boucles en ruban plat, en étoile, et deux pans en V */}
+            {[0, 1, 2, 3].map((k) => (
+              <mesh
+                key={k}
+                geometry={geo.bowLoop}
+                material={mats.satin}
+                position={[0, 0.07, 0]}
+                rotation={[0, (k * Math.PI) / 2 + Math.PI / 4, 0.55 + (k % 2) * 0.12]}
+              />
+            ))}
+            <mesh material={mats.satin} position={[0, 0.07, 0]} scale={[1, 0.8, 1]}>
+              <sphereGeometry args={[0.11, 20, 14]} />
             </mesh>
             {[-1, 1].map((s) => (
-              <mesh key={s} material={mats.satin} position={[s * 0.16, -0.02, 0.2]} rotation={[0.9, s * 0.4, s * 0.3]}>
-                <boxGeometry args={[0.18, 0.012, 0.5]} />
-              </mesh>
+              <mesh key={s} geometry={geo.bowTail} material={mats.satin} position={[0, 0.02, 0]} rotation={[0, s * 0.55, 0]} />
             ))}
           </group>
         </group>

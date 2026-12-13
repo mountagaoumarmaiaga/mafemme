@@ -10,8 +10,8 @@ import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, keyframesV, keyframes } from '@/components/canvas/sceneUtils';
-import { activeSection, easeInOutCubic, remap } from '@/lib/timeline';
+import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, keyframesV, keyframes, fitDistance, portraitAmount, portraitLift } from '@/components/canvas/sceneUtils';
+import { activeSection, easeInOutCubic, remap, smoothstep } from '@/lib/timeline';
 import { goldMaterial, brushedGoldMaterial, velvetMaterial } from '@/lib/three/materials';
 import { cinema } from '@/lib/cinema';
 import { GoldDust } from '@/components/three/Particles';
@@ -166,7 +166,8 @@ export function CinemaScene() {
     return () => window.clearInterval(id);
   }, []);
 
-  const tmp = useMemo(() => ({ pos: new THREE.Vector3(), look: new THREE.Vector3() }), []);
+  const tmp = useMemo(() => ({ pos: new THREE.Vector3(), look: new THREE.Vector3(), close: new THREE.Vector3() }), []);
+  const smoothAspect = useRef(9 / 16);
 
   useSceneFrame('cinema', group, (t, { camera, clock, scene, dt }) => {
     applyAtmosphere(scene, '#030102', 0.02, '#030102');
@@ -248,6 +249,21 @@ export function CinemaScene() {
       [0.6, SCREEN_Y - 0.2],
     ]);
     tmp.look.set(0, lookY, lookZ);
+    // Téléphone vertical : on s'approche de l'écran pour que l'image (souvent
+    // filmée en vertical) occupe vraiment l'écran du téléphone.
+    const pa = portraitAmount(camera);
+    if (pa > 0) {
+      smoothAspect.current += (cinema.aspect - smoothAspect.current) * Math.min(1, dt * 3);
+      const sa = SCREEN_W / SCREEN_H;
+      const va = smoothAspect.current;
+      const cw = va < sa ? SCREEN_H * va : SCREEN_W;
+      const ch = va < sa ? SCREEN_H : SCREEN_W / va;
+      const d = Math.min(13.2, fitDistance(camera, cw * 1.24, ch * 1.2, 50));
+      const lift = portraitLift(camera, d, 50, 0.07);
+      const k = pa * smoothstep(0.45, 0.72, t);
+      tmp.pos.lerp(tmp.close.set(0, SCREEN_Y - lift - 0.3, SCREEN_Z + d), k);
+      tmp.look.lerp(tmp.close.set(0, SCREEN_Y - lift, SCREEN_Z), k);
+    }
     setCamera(camera, tmp.pos, tmp.look, 50, t > 0.6 ? 0.06 : 0.15);
     focus.target.set(0, SCREEN_Y, SCREEN_Z);
     focus.bokeh = 0;

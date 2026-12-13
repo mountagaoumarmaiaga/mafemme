@@ -7,9 +7,10 @@
  * comme dans un film. Un clic sur un cadre agrandit la photographie.
  */
 import { useMemo, useRef } from 'react';
+import { useThree } from '@react-three/fiber';
 import { Text, MeshReflectorMaterial } from '@react-three/drei';
 import * as THREE from 'three';
-import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus } from '@/components/canvas/sceneUtils';
+import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, fitDistanceFor, portraitLift } from '@/components/canvas/sceneUtils';
 import { activeSection, smoothstep } from '@/lib/timeline';
 import { PhotoFrame, frameSize } from '@/components/three/PhotoFrame';
 import { Petals, GoldDust } from '@/components/three/Particles';
@@ -113,11 +114,26 @@ export function GalleryScene() {
   const hallLength = (n - 1) * GALLERY_SPACING + 20;
 
   const coneU = useMemo(() => slots.map(() => ({ uIntensity: { value: 1 }, uTime: { value: 0 } })), [slots]);
+  // stations de caméra : assez loin pour que chaque cadre tienne entier à
+  // l'écran (sur téléphone vertical, on recule dans l'axe du regard)
+  const viewSize = useThree((st) => st.size);
+  const aspect = viewSize.width / Math.max(1, viewSize.height);
+  const stations = useMemo(
+    () =>
+      slots.map((s, i) => {
+        const fs = frameSize(photos[i], 2.1, 2.8, 0.15, 0.12);
+        const base = s.cam.distanceTo(s.frame);
+        const d = Math.max(base, fitDistanceFor(aspect, fs.w * 1.2, fs.h * 1.22, 46));
+        return s.frame.clone().add(s.cam.clone().sub(s.frame).normalize().multiplyScalar(d));
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [slots, aspect, photos.map((p) => p.aspect).join()],
+  );
   const curve = useMemo(() => {
-    const pts = [new THREE.Vector3(0, 2.2, 9), ...slots.map((s) => s.cam)];
+    const pts = [new THREE.Vector3(0, 2.2, 9), ...stations];
     pts.push(new THREE.Vector3(0, 1.8, slots[n - 1].frame.z - 6));
     return new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5);
-  }, [slots, n]);
+  }, [stations, slots, n]);
   const wall = useMemo(() => wallTexture(), []);
 
   const tmp = useMemo(() => ({ pos: new THREE.Vector3(), look: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3() }), []);
@@ -148,7 +164,9 @@ export function GalleryScene() {
       u = 1 + i0 + fe;
       lookIdx = i0 + fe;
     }
-    curve.getPointAt(Math.min(1, u / (n + 1)), tmp.pos);
+    // getPoint (et non getPointAt) : u = 1..n tombe exactement sur chaque
+    // station, donc à la bonne distance du cadre regardé
+    curve.getPoint(Math.min(1, u / (n + 1)), tmp.pos);
     const li = Math.max(0, Math.min(n - 1, Math.floor(lookIdx)));
     const lf = Math.min(1, lookIdx - li);
     tmp.a.copy(slots[li].frame);
@@ -156,6 +174,10 @@ export function GalleryScene() {
     tmp.look.lerpVectors(tmp.a, tmp.b, lf);
     if (t < first) tmp.look.lerp(new THREE.Vector3(0, 1.9, -4), 1 - smoothstep(0, first, t));
     if (lookIdx > n - 1) tmp.look.z -= (lookIdx - (n - 1)) * 6;
+    // sur téléphone, le cadre remonte un peu pour laisser la légende en bas
+    const lift = portraitLift(camera, tmp.pos.distanceTo(tmp.look), 46, 0.08);
+    tmp.pos.y -= lift;
+    tmp.look.y -= lift;
     setCamera(camera, tmp.pos, tmp.look, 46, 0.18);
     focus.target.copy(tmp.look);
     focus.bokeh = 3.5;

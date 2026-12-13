@@ -7,7 +7,7 @@
  */
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus } from '@/components/canvas/sceneUtils';
+import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, portraitAmount } from '@/components/canvas/sceneUtils';
 import { easeInOutCubic, remap } from '@/lib/timeline';
 import { roseGeometry, leafGeometry, heartShape, mulberry32 } from '@/lib/three/geometries';
 import { createRoseMaterial, goldMaterial } from '@/lib/three/materials';
@@ -49,10 +49,20 @@ const waterFrag = /* glsl */ `
   void main() {
     vec2 p = vUv - 0.5;
     float r = length(p) * 2.0;
-    float ripple = sin(r * 40.0 - uTime * 3.0) * 0.5 + 0.5;
-    ripple *= smoothstep(1.0, 0.2, r);
-    float sparkle = pow(fract(sin(dot(floor(vUv * 120.0), vec2(12.9898, 78.233)) + floor(uTime * 6.0)) * 43758.5), 40.0);
-    vec3 col = vec3(0.02, 0.05, 0.09) + vec3(0.25, 0.3, 0.4) * ripple * 0.25 + vec3(1.0, 0.85, 0.6) * sparkle * 1.5;
+    // ondes concentriques douces, qui s'estompent vers le bord du bassin
+    float ripple = sin(r * 34.0 - uTime * 2.4) * 0.5 + 0.5;
+    ripple = pow(ripple, 3.0) * smoothstep(1.0, 0.15, r);
+    // reflets : petits éclats ronds et rares qui scintillent en douceur
+    // (et non des carrés blancs qui clignotent)
+    vec2 g = vUv * 70.0;
+    vec2 cell = floor(g);
+    vec2 f = fract(g) - 0.5;
+    float rnd = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+    float on = smoothstep(0.9, 1.0, rnd);
+    float tw = 0.5 + 0.5 * sin(uTime * (2.0 + rnd * 3.0) + rnd * 40.0);
+    float sparkle = on * tw * tw * smoothstep(0.28, 0.0, length(f)) * smoothstep(1.0, 0.3, r);
+    vec3 col = mix(vec3(0.015, 0.035, 0.075), vec3(0.04, 0.08, 0.14), r);
+    col += vec3(0.35, 0.32, 0.4) * ripple * 0.12 + vec3(1.0, 0.86, 0.62) * sparkle * 1.2;
     float a = smoothstep(1.0, 0.96, r);
     gl_FragColor = vec4(col, a);
   }
@@ -83,7 +93,7 @@ const jetVert = /* glsl */ `
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
     vAlpha = smoothstep(0.0, 0.1, t) * smoothstep(1.0, 0.8, t);
-    gl_PointSize = (1.5 + aRand.x * 2.0) * uPixelRatio * (12.0 / max(0.5, -mv.z));
+    gl_PointSize = (0.9 + aRand.x * 1.3) * uPixelRatio * (12.0 / max(0.5, -mv.z));
   }
 `;
 const jetFrag = /* glsl */ `
@@ -154,6 +164,48 @@ export function GardenScene() {
   const bushRose = useMemo(() => createRoseMaterial('approach', 0.5), []);
   const heartRose = useMemo(() => createRoseMaterial('uniform', 0.45), []);
   const leafMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1f3d1c', roughness: 0.6, side: THREE.DoubleSide }), []);
+  // silhouette d'arbres et de collines tout autour du jardin (texture dessinée)
+  const treeline = useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = 2048;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#fff';
+    // collines douces
+    ctx.beginPath();
+    ctx.moveTo(0, 256);
+    for (let x = 0; x <= 2048; x += 16) {
+      const y = 170 - 26 * Math.sin(x * 0.004 + 1.3) - 14 * Math.sin(x * 0.011 + 0.4);
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(2048, 256);
+    ctx.fill();
+    // houppiers ronds et cyprès
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 260; i++) {
+      const x = rnd() * 2048;
+      const base = 172 - 26 * Math.sin(x * 0.004 + 1.3) - 14 * Math.sin(x * 0.011 + 0.4);
+      if (rnd() < 0.25) {
+        const h = 40 + rnd() * 70;
+        ctx.beginPath();
+        ctx.ellipse(x, base - h * 0.5, 6 + rnd() * 5, h * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        const r = 10 + rnd() * 22;
+        ctx.beginPath();
+        ctx.arc(x, base - r * 0.6, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.repeat.set(3, 1);
+    const geometry = new THREE.CylinderGeometry(52, 52, 11, 96, 1, true);
+    const material = new THREE.MeshBasicMaterial({ color: '#06050b', alphaMap: tex, transparent: true, side: THREE.BackSide, depthWrite: false });
+    return { geometry, material };
+  }, []);
+
   const groundTex = useMemo(() => {
     const t = noiseTexture(256, 1.6);
     t.repeat.set(30, 30);
@@ -384,6 +436,11 @@ export function GardenScene() {
     const ahead = z - 7;
     const toHeart = remap(t, 0.55, 0.9);
     tmp.look.set(pathX(ahead) * (1 - toHeart), THREE.MathUtils.lerp(1.3, 2.9, toHeart), THREE.MathUtils.lerp(ahead, HEART_Z, toHeart));
+    // téléphone vertical : point de vue un peu plus haut et en retrait, pour
+    // que la fontaine et les roses ne remplissent pas tout l'écran
+    const pa = portraitAmount(camera);
+    tmp.pos.y += pa * 0.9;
+    tmp.pos.z += pa * 1.6;
     setCamera(camera, tmp.pos, tmp.look, 50, 0.2);
     focus.target.copy(tmp.look);
     focus.bokeh = 2;
@@ -413,6 +470,8 @@ export function GardenScene() {
       <Glow position={[-40, 45, -120]} scale={22} color="#e8eeff" opacity={0.9} />
       <Glow position={[-40, 45, -120]} scale={70} color="#8ea6ff" opacity={0.25} />
 
+      {/* lisière d'arbres au loin : cache la limite du sol contre le ciel */}
+      <mesh position={[0, 5.2, -15]} geometry={treeline.geometry} material={treeline.material} />
       {/* sol */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -15]}>
         <planeGeometry args={[120, 120]} />

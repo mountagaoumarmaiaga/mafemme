@@ -145,11 +145,12 @@ function SectionWatcher() {
 function Renderer() {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
   const once = useRef(false);
   if (!once.current) {
     once.current = true;
     setMaxAnisotropy(Math.min(8, gl.capabilities.getMaxAnisotropy()));
-    if (process.env.NODE_ENV === 'development') Object.assign(window, { __gl: gl, __scene: scene, __film: film, __tl: { activeSection, localProgress, RANGES }, __assets: assets });
+    if (process.env.NODE_ENV === 'development') Object.assign(window, { __gl: gl, __scene: scene, __film: film, __tl: { activeSection, localProgress, RANGES }, __assets: assets, __cam: camera });
     scene.fog = new THREE.FogExp2('#000000', 0);
     scene.background = new THREE.Color('#000000');
   }

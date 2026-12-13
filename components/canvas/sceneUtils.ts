@@ -95,8 +95,7 @@ export function setCamera(
   camera.up.set(Math.sin(roll), Math.cos(roll), 0);
   camera.lookAt(tmpTarget);
   // fov adapté aux écrans verticaux (smartphones)
-  const aspect = camera.aspect;
-  const adjusted = aspect < 1 ? Math.min(75, fov * (1 + (1 - aspect) * 0.55)) : fov;
+  const adjusted = effectiveFov(camera, fov);
   if (Math.abs(camera.fov - adjusted) > 0.01) {
     camera.fov = adjusted;
     camera.updateProjectionMatrix();
@@ -113,6 +112,42 @@ export function applyAtmosphere(scene: THREE.Scene, background: string, fogDensi
     fog.color.set(fogColor ?? background);
     fog.density = fogDensity;
   }
+}
+
+/** fov réellement appliqué par setCamera (élargi sur les écrans verticaux) */
+export function effectiveFov(camera: THREE.PerspectiveCamera, fov: number) {
+  const a = camera.aspect;
+  return a < 1 ? Math.min(75, fov * (1 + (1 - a) * 0.55)) : fov;
+}
+
+/**
+ * Distance de caméra pour qu'un sujet de w × h (marges comprises) tienne
+ * entièrement à l'écran, quel que soit le format (téléphone vertical inclus).
+ */
+export function fitDistance(camera: THREE.PerspectiveCamera, w: number, h: number, fov: number) {
+  return fitDistanceFor(camera.aspect, w, h, fov);
+}
+
+/** Variante de fitDistance à partir du seul format d'écran (largeur / hauteur) */
+export function fitDistanceFor(aspect: number, w: number, h: number, fov: number) {
+  const eff = aspect < 1 ? Math.min(75, fov * (1 + (1 - aspect) * 0.55)) : fov;
+  const t = Math.tan(THREE.MathUtils.degToRad(eff) / 2);
+  return Math.max(h / 2 / t, w / 2 / (t * Math.max(0.1, aspect)));
+}
+
+/** 0 en paysage → 1 sur un téléphone vertical (format ≤ 0.5) */
+export function portraitAmount(camera: THREE.PerspectiveCamera) {
+  return Math.min(1, Math.max(0, (1 - camera.aspect) / 0.5));
+}
+
+/**
+ * Décalage vertical (en mètres, à la distance `dist`) qui remonte le sujet de
+ * `frac` × la hauteur d'écran sur téléphone, pour libérer le bas de l'écran
+ * aux textes et aux boutons. Nul en paysage.
+ */
+export function portraitLift(camera: THREE.PerspectiveCamera, dist: number, fov: number, frac: number) {
+  const t = Math.tan(THREE.MathUtils.degToRad(effectiveFov(camera, fov)) / 2);
+  return portraitAmount(camera) * frac * 2 * dist * t;
 }
 
 /** Recul de caméra pour les écrans verticaux (smartphones) */

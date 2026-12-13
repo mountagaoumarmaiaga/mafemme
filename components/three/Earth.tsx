@@ -58,24 +58,40 @@ const surfaceFrag = /* glsl */ `
       nightCol = texture2D(uNight, vUv).rgb * vec3(1.0, 0.8, 0.55);
       ocean = uHasSpec > 0.5 ? texture2D(uSpec, vUv).r : smoothstep(0.12, 0.02, dayCol.g - dayCol.b * 0.6);
     } else {
-      float h = fbm(p * 1.7 + vec3(3.1, 1.7, 0.4)) + 0.35 * fbm(p * 4.3 + 7.0);
-      float land = smoothstep(0.03, 0.07, h);
+      // Planète de secours (sans textures NASA) : côtes découpées par un bruit
+      // déformé, climats selon la latitude, couleurs sobres vues de l'espace.
+      vec3 wq = p * 1.55 + vec3(3.1, 1.7, 0.4);
+      vec3 warp = vec3(fbm3(wq * 1.4 + 4.0), fbm3(wq * 1.4 + 9.0), fbm3(wq * 1.4 + 13.0));
+      float h = fbm(wq + warp * 0.6) + 0.22 * fbm3(p * 7.0 + warp * 2.0);
+      float land = smoothstep(0.035, 0.055, h);
       ocean = 1.0 - land;
       float lat = abs(p.y);
-      float detail = fbm(p * 9.0);
-      vec3 deep = vec3(0.01, 0.045, 0.13);
-      vec3 shallow = vec3(0.03, 0.2, 0.32);
-      vec3 sea = mix(deep, shallow, smoothstep(-0.22, 0.05, h));
-      vec3 green = vec3(0.12, 0.22, 0.08);
-      vec3 forest = vec3(0.05, 0.13, 0.05);
-      vec3 desert = vec3(0.58, 0.46, 0.28);
-      vec3 mountain = vec3(0.32, 0.27, 0.22);
-      float dry = smoothstep(0.1, 0.5, fbm(p * 2.4 + 11.0)) * (1.0 - smoothstep(0.15, 0.45, abs(lat - 0.3)));
-      vec3 ground = mix(mix(forest, green, detail * 0.5 + 0.5), desert, dry);
-      ground = mix(ground, mountain, smoothstep(0.35, 0.6, h));
-      float ice = smoothstep(0.8, 0.88, lat + detail * 0.06);
+      float detail = fbm3(p * 14.0 + warp);
+      // océans : profonds et sombres, plateau continental étroit le long des côtes
+      vec3 deep = vec3(0.004, 0.017, 0.055);
+      vec3 midSea = vec3(0.008, 0.04, 0.1);
+      vec3 shelf = vec3(0.025, 0.11, 0.15);
+      vec3 sea = mix(deep, midSea, smoothstep(-0.35, -0.05, h));
+      sea = mix(sea, shelf, smoothstep(-0.03, 0.035, h) * 0.8);
+      // terres : forêts équatoriales, déserts subtropicaux, prairies, taïga
+      vec3 forest = vec3(0.03, 0.055, 0.022);
+      vec3 grass = vec3(0.085, 0.1, 0.045);
+      vec3 savanna = vec3(0.24, 0.2, 0.1);
+      vec3 desert = vec3(0.52, 0.4, 0.25);
+      vec3 rock = vec3(0.2, 0.17, 0.14);
+      vec3 taiga = vec3(0.04, 0.06, 0.045);
+      float dryN = fbm3(p * 2.6 + 11.0 + warp);
+      float subtrop = smoothstep(0.12, 0.26, lat) * (1.0 - smoothstep(0.36, 0.5, lat));
+      float dry = clamp(subtrop * 1.2 + dryN * 0.8 - 0.25, 0.0, 1.0);
+      vec3 ground = mix(forest, grass, smoothstep(0.15, 0.45, lat) + detail * 0.3);
+      ground = mix(ground, savanna, smoothstep(0.2, 0.6, dry));
+      ground = mix(ground, desert, smoothstep(0.55, 0.9, dry));
+      ground = mix(ground, taiga, smoothstep(0.58, 0.72, lat));
+      ground = mix(ground, rock, smoothstep(0.3, 0.55, h + detail * 0.12) * 0.75);
+      ground *= 0.85 + detail * 0.3;
+      float ice = smoothstep(0.8, 0.86, lat + detail * 0.05 + land * 0.03);
       dayCol = mix(sea, ground, land);
-      dayCol = mix(dayCol, vec3(0.92, 0.95, 1.0), ice);
+      dayCol = mix(dayCol, vec3(0.85, 0.9, 0.95), ice);
       // lumières des villes : grappes sur les terres
       float region = smoothstep(-0.05, 0.3, fbm(p * 3.0 + 2.0));
       float towns = smoothstep(0.1, 0.42, fbm(p * 24.0 + 5.0));
@@ -98,8 +114,9 @@ const surfaceFrag = /* glsl */ `
     float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
     vec3 rim = mix(vec3(0.25, 0.5, 1.0), vec3(1.0, 0.55, 0.3), smoothstep(0.25, 0.0, ndl));
     col += rim * fres * smoothstep(-0.12, 0.35, ndl) * 0.9;
-    // teinte du terminateur (aube)
-    col += vec3(0.9, 0.35, 0.15) * smoothstep(0.18, 0.0, abs(ndl - 0.02)) * 0.06;
+    // liseré de l'aube : très fin et seulement côté éclairé (sinon une large
+    // bande brune apparaît sur la face nocturne)
+    col += vec3(0.9, 0.38, 0.16) * smoothstep(0.07, 0.0, abs(ndl - 0.04)) * smoothstep(-0.02, 0.03, ndl) * 0.03;
     gl_FragColor = vec4(col * uExposure, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -125,11 +142,21 @@ const cloudFrag = /* glsl */ `
       vec4 ct = texture2D(uClouds, vUv);
       c = ct.r * ct.a; // fonctionne avec un PNG en niveaux de gris ou avec transparence
     } else {
-      vec3 q = p * 2.6 + vec3(uTime * 0.004, 0.0, 0.0);
-      float warp = fbm(q * 0.8);
-      c = fbm(q + warp * 0.9) * 0.9 + fbm(p * 7.0 + warp) * 0.35;
-      c = smoothstep(0.08, 0.55, c);
-      c *= 1.0 - smoothstep(0.82, 0.98, abs(p.y)) * 0.4;
+      // nuages : voiles et volutes, regroupés en bandes (zone équatoriale,
+      // dépressions des latitudes moyennes), plus rares sous les tropiques
+      vec3 q = p * 3.0 + vec3(uTime * 0.004, 0.0, 0.0);
+      vec3 w = vec3(fbm3(q * 0.75 + 1.3), fbm3(q * 0.75 + 5.1), fbm3(q * 0.75 + 8.7));
+      float base = fbm(q + w * 1.7);
+      float wisps = fbm3(p * 12.0 + w * 3.5);
+      float la = p.y;
+      float bands = 0.5
+        + 0.32 * smoothstep(0.2, 0.0, abs(la))
+        + 0.38 * smoothstep(0.2, 0.0, abs(abs(la) - 0.62))
+        - 0.22 * smoothstep(0.16, 0.0, abs(abs(la) - 0.33));
+      c = base * bands * 1.6 + wisps * 0.3;
+      c = smoothstep(0.12, 0.6, c);
+      c *= 0.55 + 0.45 * smoothstep(0.0, 0.5, wisps + 0.3);
+      c *= 1.0 - smoothstep(0.86, 0.98, abs(la)) * 0.5;
     }
     float ndl = dot(n, uSunDir);
     float lit = smoothstep(-0.18, 0.3, ndl);

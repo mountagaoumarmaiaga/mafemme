@@ -6,7 +6,7 @@
  */
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, aspectFactor } from '@/components/canvas/sceneUtils';
+import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, fitDistance } from '@/components/canvas/sceneUtils';
 import { easeInOutCubic, remap } from '@/lib/timeline';
 import { Starfield } from '@/components/three/Starfield';
 import { Nebula, GoldDust, Petals, Glow } from '@/components/three/Particles';
@@ -40,7 +40,19 @@ const haloFrag = /* glsl */ `
 function Crown() {
   const ref = useRef<THREE.Group>(null);
   const parts = useMemo(() => {
-    const pearl = new THREE.MeshPhysicalMaterial({ color: '#fff8f0', roughness: 0.15, iridescence: 1, iridescenceIOR: 1.6, clearcoat: 1, sheen: 0.5, sheenColor: new THREE.Color('#ffd6e0') });
+    // perle : nacre claire avec une lueur interne (sinon grise sur fond sombre)
+    const pearl = new THREE.MeshPhysicalMaterial({
+      color: '#fff8f0',
+      roughness: 0.18,
+      iridescence: 1,
+      iridescenceIOR: 1.6,
+      clearcoat: 1,
+      sheen: 0.7,
+      sheenColor: new THREE.Color('#ffd6e0'),
+      emissive: new THREE.Color('#f3dccb'),
+      emissiveIntensity: 0.45,
+      envMapIntensity: 1.8,
+    });
     const gem = new THREE.MeshPhysicalMaterial({ color: '#ff3a6a', emissive: new THREE.Color('#b0103a'), emissiveIntensity: 1.6, roughness: 0.05, metalness: 0.1, clearcoat: 1 });
     const spikes = Array.from({ length: 10 }, (_, i) => {
       const a = (i / 10) * Math.PI * 2;
@@ -115,7 +127,9 @@ export function PortraitScene() {
     // orbite cinématographique lente
     const e = easeInOutCubic(t);
     const ang = THREE.MathUtils.lerp(-0.55, 0.55, e);
-    const radius = THREE.MathUtils.lerp(8.2, 6.6, e) * aspectFactor(camera);
+    // cadre + couronne toujours entiers et grands, y compris sur téléphone
+    const fit = fitDistance(camera, size.w * 1.45, (size.h + 1.5) * 1.16, 40);
+    const radius = THREE.MathUtils.lerp(fit * 1.24, fit, e);
     setCamera(camera, [Math.sin(ang) * radius, 0.35 + Math.sin(e * Math.PI) * 0.4, Math.cos(ang) * radius], [0, 0.35, 0], 40, 0.3);
     focus.target.set(0, 0, 0);
     focus.bokeh = 3;

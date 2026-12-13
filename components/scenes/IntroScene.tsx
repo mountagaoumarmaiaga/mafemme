@@ -7,7 +7,7 @@
  */
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useSceneFrame, setCamera, applyAtmosphere, focus, ambience } from '@/components/canvas/sceneUtils';
+import { useSceneFrame, setCamera, applyAtmosphere, focus, ambience, fitDistance, portraitAmount } from '@/components/canvas/sceneUtils';
 import { introState, now } from '@/lib/scroll';
 import { clamp01, easeInOutCubic, easeOutCubic } from '@/lib/timeline';
 import { heartGeometry } from '@/lib/three/geometries';
@@ -302,8 +302,12 @@ export function IntroScene() {
 
     // Caméra : légère dérive, puis plongée dans la lumière (pilotée par le défilement)
     const dive = easeInOutCubic(t);
-    const z = 6.4 - dive * 5.6;
-    setCamera(camera, [0, 0.15 + dive * 0.75, z], [0, 0.35 + dive * 0.75, 0], 40 - dive * 8, 0.18);
+    // l'enveloppe tient toujours dans la largeur ; sur téléphone elle remonte
+    // dans le tiers haut pour laisser la place au texte et au bouton
+    const base = Math.max(6.4, fitDistance(camera, W * 1.16, H * 1.3, 40));
+    const z = base - dive * (base - 0.8);
+    const lift = portraitAmount(camera) * 0.16 * base * (1 - dive);
+    setCamera(camera, [0, 0.15 + dive * 0.75 - lift, z], [0, 0.35 + dive * 0.75 - lift, 0], 40 - dive * 8, 0.18);
     focus.target.set(0, 0, 0);
     focus.bokeh = 0;
   });

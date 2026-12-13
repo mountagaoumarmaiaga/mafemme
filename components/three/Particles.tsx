@@ -361,10 +361,13 @@ const cloudFrag = /* glsl */ `
     vec2 p = vUv * 2.0 - 1.0;
     float r = length(p);
     float n = fbm3(vec3(p * 1.8 + vSeed * 13.0, uTime * 0.03 + vSeed));
-    float a = smoothstep(1.0, 0.2, r + n * 0.45);
+    // bords plus nets (cumulus) plutôt qu'un voile uniforme
+    float a = smoothstep(0.95, 0.4, r + n * 0.5);
     // fondu près de la caméra pour la traversée
     a *= smoothstep(uNear.x, uNear.y, vDepth);
-    vec3 col = mix(uShadow, uColor, smoothstep(-0.6, 0.7, p.y * 0.5 + n + 0.3));
+    // dessus éclairé, dessous dans l'ombre, liseré lumineux sur le pourtour
+    vec3 col = mix(uShadow, uColor, smoothstep(-0.5, 0.6, p.y * 0.6 + n + 0.25));
+    col += uColor * smoothstep(0.55, 0.9, r + n * 0.5) * 0.18;
     gl_FragColor = vec4(col, a * uOpacity);
   }
 `;

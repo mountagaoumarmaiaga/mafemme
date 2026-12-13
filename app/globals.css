@@ -604,9 +604,12 @@ button {
 
 .scroll-hint {
   position: fixed;
-  left: 50%;
+  /* centrage sans transform : les animations CSS (rise…) remplacent transform */
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: max-content;
   bottom: max(22px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
   z-index: 30;
   display: grid;
   justify-items: center;
@@ -645,8 +648,10 @@ button {
 
 .panel {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
+  /* centrage sans transform : l'animation « rise » remplace transform */
+  left: 0;
+  right: 0;
+  margin-inline: auto;
   z-index: 25;
   width: min(94vw, 640px);
   display: grid;
@@ -1088,9 +1093,11 @@ button {
 
 .replay {
   position: fixed;
-  left: 50%;
-  bottom: max(4svh, 22px);
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: max-content;
+  bottom: max(4svh, 22px, env(safe-area-inset-bottom));
   z-index: 26;
   animation: rise 1.6s var(--ease-cine) both;
 }
@@ -1200,6 +1207,13 @@ button {
 @media (max-width: 720px) {
   .chapters {
     display: none;
+  }
+  /* au-dessus de l'indication « Fais défiler » et des boutons du bas */
+  .pos--lower {
+    bottom: max(16svh, 124px);
+  }
+  .pos--upper {
+    top: max(10svh, 76px);
   }
   .btn {
     min-height: 50px;

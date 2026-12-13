@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import { Text, MeshReflectorMaterial } from '@react-three/drei';
 import * as THREE from 'three';
-import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, aspectFactor } from '@/components/canvas/sceneUtils';
+import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, fitDistance, portraitLift } from '@/components/canvas/sceneUtils';
 import { activeSection, clamp01, easeInOutCubic, remap } from '@/lib/timeline';
 import { tierGeometry, dripGeometry, standGeometry, roseGeometry, leafGeometry, mulberry32 } from '@/lib/three/geometries';
 import { goldMaterial, brushedGoldMaterial, createRoseMaterial } from '@/lib/three/materials';
@@ -26,9 +26,9 @@ import { keepUniforms } from '@/lib/three/uniforms';
 
 const STAND_TOP = 0.92;
 const TIERS = [
-  { r: 1.25, h: 0.85, color: '#fbf5ee', drip: '#f4b6c6', dripLen: 0.32 },
-  { r: 0.92, h: 0.72, color: '#f6cdd6', drip: '#3b1d12', dripLen: 0.3 },
-  { r: 0.62, h: 0.6, color: '#fdf7f2', drip: '#f0a2b6', dripLen: 0.26 },
+  { r: 1.25, h: 0.85, color: '#fbf5ee', drip: '#ee93ab', dripLen: 0.36 },
+  { r: 0.92, h: 0.72, color: '#f6cdd6', drip: '#3b1d12', dripLen: 0.34 },
+  { r: 0.62, h: 0.6, color: '#fdf7f2', drip: '#e8869f', dripLen: 0.28 },
 ];
 const tierBase = (i: number) => STAND_TOP + TIERS.slice(0, i).reduce((a, t) => a + t.h, 0);
 const TOP = tierBase(3);
@@ -215,13 +215,27 @@ export function CakeScene() {
       sheen: 0.4,
       sheenColor: new THREE.Color('#ffe0ea'),
     });
-    const cocoa = new THREE.MeshStandardMaterial({ color: '#2a140b', roughness: 0.75, bumpMap: bump, bumpScale: 1 });
+    const cocoa = new THREE.MeshPhysicalMaterial({
+      color: '#5a2e1a',
+      roughness: 0.7,
+      bumpMap: bump,
+      bumpScale: 1,
+      sheen: 0.6,
+      sheenColor: new THREE.Color('#c58a5c'),
+      sheenRoughness: 0.6,
+    });
     const candle = new THREE.MeshStandardMaterial({ map: stripeTexture(), roughness: 0.45 });
     const wick = new THREE.MeshStandardMaterial({ color: '#1a120c', roughness: 1 });
     const leaf = new THREE.MeshStandardMaterial({ color: '#2f5a2a', roughness: 0.55, side: THREE.DoubleSide });
+    // feuille d'or : métal + légère lueur, sinon elle reflète le fond noir
+    // de la salle et paraît noire (taches sombres sur le gâteau)
     const goldLeaf = goldMaterial().clone();
     goldLeaf.side = THREE.DoubleSide;
-    goldLeaf.roughness = 0.3;
+    goldLeaf.roughness = 0.32;
+    goldLeaf.metalness = 0.85;
+    goldLeaf.emissive = new THREE.Color('#b9852c');
+    goldLeaf.emissiveIntensity = 0.45;
+    goldLeaf.envMapIntensity = 2.2;
     return { frosting, drips, pearl, cocoa, candle, wick, leaf, goldLeaf };
   }, []);
 
@@ -255,13 +269,13 @@ export function CakeScene() {
     geo.drips.forEach((d, i) => {
       d.tips.forEach((tip) => {
         p.copy(tip).add(new THREE.Vector3(0, tierBase(i), 0));
-        dropPos.push({ m: new THREE.Matrix4().compose(p, q.identity(), s.set(1, 1.25, 1)), tier: i });
+        dropPos.push({ m: new THREE.Matrix4().compose(p, q.identity(), s.set(0.85, 1.05, 0.85)), tier: i });
       });
     });
     // feuilles d'or
     const flakes: THREE.Matrix4[] = [];
-    for (let k = 0; k < 160; k++) {
-      const i = rnd() < 0.55 ? 1 : rnd() < 0.5 ? 0 : 2;
+    for (let k = 0; k < 70; k++) {
+      const i = rnd() < 0.75 ? 1 : rnd() < 0.5 ? 0 : 2;
       const t = TIERS[i];
       const a = rnd() * Math.PI * 2;
       const y = tierBase(i) + 0.12 + rnd() * (t.h - 0.3);
@@ -441,9 +455,12 @@ export function CakeScene() {
     // caméra : rotation cinématographique à 360° autour du gâteau
     const e = easeInOutCubic(remap(t, 0.02, 0.96));
     const ang = -0.25 + e * Math.PI * 2;
-    const radius = THREE.MathUtils.lerp(7.6, 5.6, Math.min(1, e * 1.6)) * aspectFactor(camera);
+    // gâteau entier à l'écran ; sur téléphone il remonte au-dessus du panneau
+    const fit = fitDistance(camera, 3.7, 4.5, 42);
+    const radius = THREE.MathUtils.lerp(fit * 1.33, fit, Math.min(1, e * 1.6));
     const height = THREE.MathUtils.lerp(5.2, 2.9, Math.min(1, e * 1.4));
-    setCamera(camera, [Math.sin(ang) * radius, height, Math.cos(ang) * radius], [0, 2.15, 0], 42, 0.2);
+    const lift = portraitLift(camera, radius, 42, 0.16);
+    setCamera(camera, [Math.sin(ang) * radius, height - lift, Math.cos(ang) * radius], [0, 2.15 - lift, 0], 42, 0.2);
     focus.target.set(0, TOP, 0);
     focus.bokeh = 1.5;
   });
@@ -511,7 +528,7 @@ export function CakeScene() {
               args={[undefined, undefined, Math.max(1, list.length)]}
               material={m.drips[ti]}
             >
-              <sphereGeometry args={[0.022, 10, 8]} />
+              <sphereGeometry args={[0.04, 12, 10]} />
             </instancedMesh>
           );
         })}

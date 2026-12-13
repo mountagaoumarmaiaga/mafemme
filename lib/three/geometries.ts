@@ -252,46 +252,71 @@ export function tierGeometry(radius: number, height: number, round = 0.06, segme
 }
 
 /** Coulures de glaçage autour du bord supérieur d'un étage. */
-export function dripGeometry(radius: number, top: number, maxLen: number, seed = 1, cols = 160) {
-  const rows = 8;
+export function dripGeometry(radius: number, top: number, maxLen: number, seed = 1, cols = 240) {
+  // Nappage façon ganache : une fine bande régulière sous le bord, d'où
+  // tombent des coulures arrondies (demi-ellipses) de longueurs variées,
+  // espacées irrégulièrement — comme un vrai glaçage coulé à la poche.
+  const rows = 14;
   const rnd = mulberry32(seed);
-  const phases = Array.from({ length: 5 }, () => rnd() * Math.PI * 2);
-  const freqs = [7, 11, 17, 23, 29];
+  const band = maxLen * 0.2;
+  const drips: { a: number; w: number; L: number }[] = [];
+  let a0 = rnd() * 0.3;
+  while (a0 < Math.PI * 2 - 0.12) {
+    const w = (0.035 + rnd() * 0.035) / radius; // demi-largeur (radians)
+    const L = maxLen * (0.35 + Math.pow(rnd(), 1.4) * 0.65);
+    drips.push({ a: a0, w, L });
+    a0 += w * 2 + (0.05 + rnd() * 0.16) / radius;
+  }
+  const angDist = (x: number, y: number) => {
+    let d = Math.abs(x - y) % (Math.PI * 2);
+    if (d > Math.PI) d = Math.PI * 2 - d;
+    return d;
+  };
   const len = (a: number) => {
-    let s = 0;
-    freqs.forEach((f, i) => (s += Math.sin(a * f + phases[i]) / (i + 1)));
-    return 0.18 + Math.max(0, s) * 0.55;
+    let L = band * (0.9 + 0.1 * Math.sin(a * 9));
+    for (const d of drips) {
+      const x = angDist(a, d.a) / d.w;
+      if (x < 1) {
+        // flancs qui s'évasent vers la bande (ménisque) + bout arrondi
+        const e = Math.sqrt(1 - x * x);
+        L = Math.max(L, band + (d.L - band) * e);
+      } else if (x < 1.6) {
+        L = Math.max(L, band + (x < 1.6 ? (1.6 - x) * 0.25 * band : 0));
+      }
+    }
+    return L;
   };
   const positions: number[] = [];
   const indices: number[] = [];
   const tips: THREE.Vector3[] = [];
-  let prev = 0,
-    prev2 = 0;
   for (let i = 0; i <= cols; i++) {
     const a = (i / cols) * Math.PI * 2;
-    const L = len(a) * maxLen;
+    const L = len(a);
     for (let j = 0; j <= rows; j++) {
       const t = j / rows;
       // lèvre supérieure qui recouvre le bord, puis descente
-      let r = radius + 0.008;
+      let r = radius + 0.009;
       let y = top - t * L;
       if (j === 0) {
-        r = radius - 0.05;
-        y = top + 0.012;
+        r = radius - 0.06;
+        y = top + 0.014;
       } else if (j === 1) {
-        r = radius + 0.004;
-        y = top + 0.004;
+        r = radius - 0.01;
+        y = top + 0.013;
+      } else if (j === 2) {
+        r = radius + 0.006;
+        y = top + 0.002;
       }
-      // bout arrondi des coulures
-      if (t > 0.75) r += (t - 0.75) * 0.02;
+      // épaisseur qui s'arrondit vers le bas de chaque coulure
+      if (j > 2) r += Math.sin(t * Math.PI) * 0.004;
       positions.push(Math.cos(a) * r, y, Math.sin(a) * r);
     }
-    if (i > 1 && prev > prev2 && prev > L && prev > maxLen * 0.32) {
-      const ap = ((i - 1) / cols) * Math.PI * 2;
-      tips.push(new THREE.Vector3(Math.cos(ap) * (radius + 0.012), top - prev, Math.sin(ap) * (radius + 0.012)));
+  }
+  for (const d of drips) {
+    // goutte un peu plus épaisse au bout de chaque coulure
+    if (d.L > band * 1.6) {
+      tips.push(new THREE.Vector3(Math.cos(d.a) * (radius + 0.012), top - d.L + d.w * radius * 0.55, Math.sin(d.a) * (radius + 0.012)));
     }
-    prev2 = prev;
-    prev = L;
   }
   for (let i = 0; i < cols; i++) {
     for (let j = 0; j < rows; j++) {

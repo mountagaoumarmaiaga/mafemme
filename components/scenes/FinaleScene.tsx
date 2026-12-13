@@ -8,7 +8,7 @@
  */
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, aspectFactor } from '@/components/canvas/sceneUtils';
+import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, fitDistance, portraitAmount } from '@/components/canvas/sceneUtils';
 import { activeSection, easeInOutCubic, remap, toLocal, film } from '@/lib/timeline';
 import { Earth, Sun } from '@/components/three/Earth';
 import { Starfield } from '@/components/three/Starfield';
@@ -181,9 +181,13 @@ export function FinaleScene() {
     const u = remap(t, SPLIT, 1);
     const e = easeInOutCubic(u);
     // la Terre réapparaît, la caméra recule lentement
-    const camZ = THREE.MathUtils.lerp(6.5, 15, easeInOutCubic(remap(u, 0, 0.55)));
+    // le cœur d'étoiles (28 m de large, 45 m derrière la Terre) tient
+    // entier dans l'écran, y compris sur téléphone vertical
+    const pa = portraitAmount(camera);
+    const endZ = Math.max(15, fitDistance(camera, 28 * 1.16, 24 * 1.12, 45) - 45);
+    const camZ = THREE.MathUtils.lerp(6.5, endZ, easeInOutCubic(remap(u, 0, 0.55)));
     const camY = THREE.MathUtils.lerp(-1.5, 1.2, easeInOutCubic(remap(u, 0, 0.5)));
-    setCamera(camera, [Math.sin(e * 0.7) * 1.5, camY, camZ * aspectFactor(camera)], [0, 0.9, 0], 45, 0.4);
+    setCamera(camera, [Math.sin(e * 0.7) * 1.5 * (1 - pa * 0.85), camY, camZ], [0, 0.9, 0], 45, 0.4);
     if (nameGroup.current) nameGroup.current.scale.setScalar(camera.aspect < 1 ? 0.62 : 1);
     focus.bokeh = 0;
 

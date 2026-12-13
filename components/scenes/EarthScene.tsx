@@ -7,7 +7,7 @@
  */
 import { useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, aspectFactor } from '@/components/canvas/sceneUtils';
+import { useSceneFrame, setCamera, applyAtmosphere, ambience, focus, fitDistance } from '@/components/canvas/sceneUtils';
 import { clamp01, easeInOutCubic, remap } from '@/lib/timeline';
 import { Earth, Sun } from '@/components/three/Earth';
 import { Starfield } from '@/components/three/Starfield';
@@ -38,9 +38,9 @@ const skyFrag = /* glsl */ `
   void main() {
     vec3 d = normalize(vDir);
     float h = d.y;
-    vec3 top = vec3(0.05, 0.08, 0.22);
-    vec3 mid = vec3(0.55, 0.32, 0.45);
-    vec3 horizon = vec3(1.0, 0.62, 0.38);
+    vec3 top = vec3(0.03, 0.05, 0.2);
+    vec3 mid = vec3(0.48, 0.25, 0.36);
+    vec3 horizon = vec3(0.95, 0.52, 0.27);
     vec3 col = mix(horizon, mid, smoothstep(-0.02, 0.22, h));
     col = mix(col, top, smoothstep(0.18, 0.75, h));
     col = mix(col, vec3(0.95, 0.55, 0.45), smoothstep(0.0, -0.25, h));
@@ -115,6 +115,7 @@ export function EarthScene() {
   }, []);
 
   const skyU = useMemo(() => ({ uSun: { value: new THREE.Vector3(0, 0.05, -1) }, uTime: { value: 0 } }), []);
+  const farClouds = useRef(0.6);
   const photoU = useMemo(
     () => ({ uMap: { value: photo.texture }, uOpacity: { value: 0 }, uAspect: { value: photoW / photoH }, uReveal: { value: 0 } }),
     [photo.texture, photoW],
@@ -130,7 +131,9 @@ export function EarthScene() {
       ambience.bloom = 1.1;
       const orbitK = easeInOutCubic(clamp01(t / 0.38));
       const theta = THREE.MathUtils.lerp(THETA_A, THETA_B, orbitK);
-      tmp.pos.set(Math.sin(theta) * ORBIT_R, 1.0 - 0.4 * orbitK, Math.cos(theta) * ORBIT_R);
+      // la planète entière reste visible, même sur un écran vertical étroit
+      const orbitR = Math.max(ORBIT_R, fitDistance(camera, 4.9, 4.9, 38));
+      tmp.pos.set(Math.sin(theta) * orbitR, 1.0 - 0.4 * orbitK, Math.cos(theta) * orbitR);
       tmp.look.set(0, 0, 0);
       let fov = 38;
       if (t > 0.38) {
@@ -150,14 +153,15 @@ export function EarthScene() {
     } else {
       // au-dessus des nuages, à l'heure dorée
       applyAtmosphere(scene, '#2a1a2e', 0);
-      ambience.bloom = 1.0;
+      // halo modéré : la photo doit rester nette et contrastée sur le ciel
+      ambience.bloom = 0.6;
       const u = remap(t, SPLIT, 1);
       const e = easeInOutCubic(u);
       skyU.uTime.value = clock.elapsedTime;
       const reveal = remap(u, 0.08, 0.38);
       photoU.uOpacity.value = Math.min(1, reveal * 3);
       photoU.uReveal.value = reveal * 1.25;
-      glowBehind.current = 0.4 + reveal * 0.6;
+      glowBehind.current = 0.25 + reveal * 0.35;
       petalOpacity.current = remap(u, 0.25, 0.5);
       nameProgress.current = remap(u, 0.5, 0.85);
       if (photoRef.current) {
@@ -166,9 +170,12 @@ export function EarthScene() {
         const s = 0.9 + 0.1 * easeInOutCubic(reveal);
         photoRef.current.scale.setScalar(s);
       }
-      const z = THREE.MathUtils.lerp(9.5, 5.6, e) * aspectFactor(camera);
+      // cadrage : la photo et le prénom (≈ 4,1 m de haut) remplissent l'écran,
+      // y compris en vertical où la photo, elle aussi verticale, peut grandir
+      const fit = fitDistance(camera, Math.max(photoW * 1.25, 2.35), 4.3, 42);
+      const z = THREE.MathUtils.lerp(fit * 1.6, fit, e);
       const y = THREE.MathUtils.lerp(0.2, 0.45, e);
-      setCamera(camera, [Math.sin(u * 1.2) * 0.5, y, z], [0, 0.55, 0], 42, 0.35);
+      setCamera(camera, [Math.sin(u * 1.2) * 0.4, y, z], [0, 0.6, 0], 42, 0.35);
       focus.target.set(0, 1.0, 0);
       focus.bokeh = 2.5;
     }
@@ -204,10 +211,12 @@ export function EarthScene() {
           <shaderMaterial vertexShader={skyVert} fragmentShader={skyFrag} uniforms={skyU} onUpdate={keepUniforms(skyU)} side={THREE.BackSide} depthWrite={false} />
         </mesh>
         {/* mer de nuages sous la photo, jamais devant elle */}
-        <Clouds count={160} area={[70, 3, 36]} position={[0, -5.5, -28]} scale={[5, 12]} color="#ffe4cf" shadow="#b07a8f" />
-        <Clouds count={40} area={[40, 6, 10]} position={[0, 4, -40]} scale={[6, 14]} color="#ffd8c0" shadow="#8a6a90" />
-        <Glow position={[0, 1.6, -12]} scale={[22, 14, 1]} color="#ffc08a" opacityRef={glowBehind} />
-        <Glow position={[0, 0.2, -80]} scale={40} color="#ffd2a0" opacity={0.8} />
+        <Clouds count={160} area={[70, 3, 36]} position={[0, -5.5, -28]} scale={[5, 12]} color="#ffe3c6" shadow="#b0706f" />
+        {/* quelques cumulus lointains, dorés par le soleil couchant (pas un voile) */}
+        <Clouds count={14} area={[46, 5, 8]} position={[0, 3, -44]} scale={[7, 13]} color="#ffd2a8" shadow="#b8767a" opacityRef={farClouds} />
+        {/* auréole derrière la photo (contenue, pour ne pas voiler le ciel) */}
+        <Glow position={[0, 1.3, -6]} scale={[9, 8, 1]} color="#ffc08a" opacityRef={glowBehind} />
+        <Glow position={[0, 0.2, -80]} scale={34} color="#ffd2a0" opacity={0.55} />
         <GoldDust count={700} box={[16, 8, 14]} position={[0, 1, -1]} size={2.6} />
         <Petals count={120} box={[14, 8, 12]} position={[0, 1, -1]} fall={0.12} opacityRef={petalOpacity} />
         <hemisphereLight args={['#ffd9b8', '#5a3a5a', 0.8]} />
@@ -224,7 +233,7 @@ export function EarthScene() {
           size={0.62}
           depth={0.16}
           maxWidth={5.2}
-          narrowScale={0.52}
+          narrowScale={0.44}
           position={[0, -0.75, 0.6]}
           progress={() => nameProgress.current}
         />
